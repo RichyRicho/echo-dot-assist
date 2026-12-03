@@ -1602,6 +1602,14 @@ void core_mic_level(int dbfs)
     if (dbfs != mic_gain.level) { micgain_init(&mic_gain, dbfs); mic_fresh = 1; }
 }
 
+static atomic_int wake_start_delay;
+
+int core_wake_start_delay(int set)
+{
+    if (set >= 0) atomic_store(&wake_start_delay, set);
+    return atomic_load(&wake_start_delay);
+}
+
 int core_wake_sound_removal(int set) { if (set >= 0) earsup_enable(set); return earsup_enabled(); }
 
 int core_mic_denoise(int set)
@@ -2224,6 +2232,7 @@ static long long mono_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONI
 #define TX_FAR (CAP_RATE * 3)
 static void tx_pump(size_t block)
 {
+    if (tx_pos > ring_n) return;                    /* the configured command start is still ahead */
     static int16_t piece[1024];
     uint64_t oldest = ring_n > RING_SAMPLES ? ring_n - RING_SAMPLES : 0;
     if (tx_pos < oldest) {                          /* never on a model it was measured on: 4 s behind */
@@ -4527,6 +4536,9 @@ static void *capture_thread(void *arg)
                             fprintf(stderr, "wake: the wake word sent too, from %llu ms before its end (the command from %+lld ms after it)\n",
                                     (unsigned long long)((replay_from - (uint64_t)from) * 1000 / CAP_RATE),
                                     ((long long)talker_from - (long long)replay_from) * 1000 / CAP_RATE);
+                        } else {
+                            from += (int64_t)core_wake_start_delay(-1) * CAP_RATE / 1000;
+                            talker_from = (uint64_t)from;
                         }
                         tx_on = 1; tx_pos = (uint64_t)from; replay_from = 0; tx_pump(n / 2);
                     }
