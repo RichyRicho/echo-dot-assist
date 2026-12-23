@@ -31,7 +31,16 @@ the Echo's own address.
 
 **Drop In from a dashboard.** The card "Echo Drop In" (`type: custom:echo-local-call-card`, `echo: echo-show-5-5695c4`,
 the Echo's node as the panel lists it) calls the Echo through Home Assistant: its sound here, your microphone there,
-muted until you press Unmute (which needs Home Assistant over HTTPS or the app). It rings or connects as the Echo's
+muted until you press Unmute (which needs Home Assistant over HTTPS or the app). With `echos:` (a list of nodes) the
+card has a Drop In button for each Echo and an **All** button that calls every one at once: your microphone goes to
+each connected Echo and their rooms are mixed on your device. `names:` (node: label) names the rows. Because it goes
+through Home Assistant, it works wherever the app or dashboard does, away from home too.
+
+```yaml
+type: custom:echo-local-call-card
+echos: [echo-dot-2-90d67f, echo-dot-2-ef0ce6]
+names: { echo-dot-2-90d67f: Lounge, echo-dot-2-ef0ce6: Bedroom }
+``` It rings or connects as the Echo's
 "Drop In answers" setting says, and ends from either side. Administrators only, unless the Echo's options have
 "Anyone in Home Assistant may drop in on this Echo" on; the users Echo Local makes for Echo screens get no call.
 

@@ -4,6 +4,7 @@
 //
 //   type: custom:echo-local-call-card
 //   echo: echo-show-5-5695c4          # the Echo's node (Echo Local's panel lists them; its ESPHome device's name, slugged)
+//   (or echos: [node, node, ...] for several, with an All button: see the class below)
 //
 // Sound: 16 kHz PCM both ways, through AudioWorklets (a ScriptProcessor where there are none).  The microphone needs a
 // secure page (https, or the Companion app); over plain http the call is the Echo's sound only and says so.
@@ -82,35 +83,53 @@ registerProcessor('echo-local-mic', Mic);
 `;
 
 
+// One card, one or several Echos: a button for each, and with two or more an "All" button that drops in on every one
+// at once.  Each Echo is a call of its own (its own websocket through Home Assistant, its own player); this device's
+// microphone goes to every call that is connected, and the Echos' sound is mixed here by the browser.
+//
+//   type: custom:echo-local-call-card
+//   echos: [echo-dot-2-90d67f, echo-dot-2-ef0ce6]   # or echo: <one node>
+//   names: { echo-dot-2-90d67f: Lounge }            # optional labels (else the "Drop In" sensor's name)
 class EchoLocalCallCard extends HTMLElement {
   setConfig(config) {
-    if (!config.echo) throw new Error('echo: the Echo\'s node (echo-show-5-5695c4; Echo Local\'s panel lists them)');
-    this.config = config;
+    const list = config.echos || (config.echo ? [config.echo] : []);
+    if (!list.length || list.some((e) => typeof e !== 'string' || !e))
+      throw new Error('echos: the Echos\' nodes, e.g. [echo-dot-2-90d67f] (Echo Local\'s panel lists them), or echo: one node');
+    this.config = { ...config, echos: list };
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+    this.legs = this.legs || {};
+    this.rendered = false;
     this.render();
   }
 
   set hass(h) { this._hass = h; if (!this.rendered) this.render(); }
-  getCardSize() { return 2; }
-  // an Echo's node from its "Drop In" sensor (sensor.echo_show_5_5695c4_drop_in: ESPHome's entity, node slugged)
+  getCardSize() { return 1 + this.config.echos.length; }
+  // the Echos' nodes from their "Drop In" sensors (sensor.echo_dot_2_90d67f_drop_in: ESPHome's entity, node slugged)
   static getStubConfig(hass) {
-    const s = Object.keys(hass.states).find((k) => /^sensor\..*_drop_in$/.test(k));
-    return { echo: s ? s.slice(7, -8).replace(/_/g, '-') : 'echo-dot-3-000000' };
+    const s = Object.keys(hass.states).filter((k) => /^sensor\..*_drop_in$/.test(k)).map((k) => k.slice(7, -8).replace(/_/g, '-'));
+    return { echos: s.length ? s : ['echo-dot-3-000000'] };
   }
 
-  name() {
-    const s = this._hass && this._hass.states[`sensor.${this.config.echo.replace(/-/g, '_')}_drop_in`];
-    return this.config.name || (s && s.attributes.friendly_name ? s.attributes.friendly_name.replace(/ Drop In$/, '') : this.config.echo);
+  name(echo) {
+    if (this.config.names && this.config.names[echo]) return this.config.names[echo];
+    if (this.config.name && this.config.echos.length === 1) return this.config.name;
+    const s = this._hass && this._hass.states[`sensor.${echo.replace(/-/g, '_')}_drop_in`];
+    return s && s.attributes.friendly_name ? s.attributes.friendly_name.replace(/ Drop In$/, '') : echo;
   }
 
   render() {
     if (!this._hass || !this.config) return;
     this.rendered = true;
+    const many = this.config.echos.length > 1;
+    const row = (e, i) => `<div class="bar" data-i="${i}"><ha-icon icon="mdi:speaker"></ha-icon><span class="name"></span>
+          <span class="st"></span><button class="go">Drop In</button><button class="end" hidden>Hang up</button></div>`;
     this.shadowRoot.innerHTML = `
       <style>
         .msg { padding: 0 16px; color: var(--secondary-text-color); font-size: 14px; min-height: 20px; }
-        .bar { display: flex; gap: 8px; align-items: center; padding: 12px 16px; }
+        .bar { display: flex; gap: 8px; align-items: center; padding: 8px 16px; }
+        .bar.top { padding-top: 12px; }
         .name { flex: 1; font-weight: 500; font-size: 16px; }
+        .st { color: var(--secondary-text-color); font-size: 13px; }
         button { border: 0; border-radius: 18px; padding: 8px 16px; font: inherit; cursor: pointer; color: #fff; background: var(--success-color, #2e7d32); display: inline-flex; align-items: center; gap: 6px; }
         button.end { background: var(--error-color, #c62828); }
         button.mute { background: var(--secondary-background-color, #555); color: var(--primary-text-color); }
@@ -119,17 +138,26 @@ class EchoLocalCallCard extends HTMLElement {
         button[hidden] { display: none !important; }
       </style>
       <ha-card>
-        <div class="bar"><ha-icon icon="mdi:phone-in-talk"></ha-icon><span class="name"></span>
+        <div class="bar top"><ha-icon icon="mdi:phone-in-talk"></ha-icon><span class="name">${this.config.title || 'Drop In'}</span>
           <button class="mute" hidden><ha-icon icon="mdi:microphone-off"></ha-icon><span>Unmute</span></button>
-          <button class="go">Drop In</button><button class="end" hidden>Hang up</button></div>
+          <button class="all"${many ? '' : ' hidden'}>All</button><button class="endall" hidden>Hang up all</button></div>
+        ${this.config.echos.map(row).join('')}
         <div class="msg"></div><div style="height:12px"></div>
       </ha-card>`;
     const $ = (s) => this.shadowRoot.querySelector(s);
-    this.$ = { msg: $('.msg'), go: $('.go'), end: $('.end'), mute: $('.mute'), name: $('.name') };
-    this.$.name.textContent = this.name();
-    this.$.go.onclick = () => this.start();
-    this.$.end.onclick = () => this.stop('');
+    this.$ = { msg: $('.msg'), mute: $('.mute'), all: $('.all'), endall: $('.endall'), rows: {} };
+    this.config.echos.forEach((e, i) => {
+      const r = this.shadowRoot.querySelector(`.bar[data-i="${i}"]`);
+      const x = this.$.rows[e] = { go: r.querySelector('.go'), end: r.querySelector('.end'), st: r.querySelector('.st') };
+      r.querySelector('.name').textContent = this.name(e);
+      x.go.onclick = () => this.call([e]);
+      x.end.onclick = () => this.hangup(e, '');
+    });
+    this.$.all.onclick = () => this.call(this.config.echos);
+    this.$.endall.onclick = () => this.stopAll('');
     this.$.mute.onclick = () => this.setMuted(!this.muted);
+    this.setMuted(this.muted !== false);
+    this.refresh();
   }
 
   setMuted(m) {
@@ -140,26 +168,29 @@ class EchoLocalCallCard extends HTMLElement {
   }
 
   say(t) { this.$.msg.textContent = t || ''; }
-  live(on) { this.$.go.hidden = on; this.$.end.hidden = !on; this.$.mute.hidden = !on || !this.mic; }
 
-  async start() {
-    if (this.ws) return;
+  // the buttons and each row's word, from the calls there are
+  refresh() {
+    const any = Object.keys(this.legs).length > 0, many = this.config.echos.length > 1;
+    for (const e of this.config.echos) {
+      const leg = this.legs[e], x = this.$.rows[e];
+      x.go.hidden = !!leg; x.end.hidden = !leg;
+      x.st.textContent = !leg ? '' : leg.state === 'connected' ? 'Connected' : leg.state === 'ringing' ? 'Ringing…' : 'Calling…';
+    }
+    this.$.all.hidden = !many || this.config.echos.every((e) => this.legs[e]);
+    this.$.endall.hidden = !many || Object.keys(this.legs).length < 2;
+    this.$.mute.hidden = !any || !this.mic;
+  }
+
+  // the sound's two ends, once for all the calls: the microphone (asked for once) and the context the players run in
+  async audio() {
+    if (this.ctx) return true;
     this.listenOnly = ''; this.mic = null;
-    this.live(true); this.setMuted(true); this.say('Calling…');
     try {
       this.ctx = new AudioContext();
-      if (this.ctx.audioWorklet) {
+      if (this.ctx.audioWorklet)
         await this.ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
-        const n = new AudioWorkletNode(this.ctx, 'echo-local-player');
-        this.player = { push: (f) => n.port.postMessage(f) };
-        n.connect(this.ctx.destination);
-      } else {                                                   // plain http: no worklets, the page's own thread
-        const { PlayerCore } = core(), c = new PlayerCore(this.ctx.sampleRate), n = this.ctx.createScriptProcessor(1024, 0, 1);
-        n.onaudioprocess = (e) => c.fill(e.outputBuffer.getChannelData(0));
-        this.player = { push: (f) => c.push(f) };
-        n.connect(this.ctx.destination); this.nodes = [n];
-      }
-    } catch (e) { this.stop('No sound here: ' + e.message); return; }
+    } catch (e) { this.ctx = null; this.say('No sound here: ' + e.message); return false; }
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
         this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -175,54 +206,97 @@ class EchoLocalCallCard extends HTMLElement {
         }
         src.connect(this.mic);
       } catch (e) { this.listenOnly = 'Your microphone is off for this page (' + e.name + '): listening only'; }
-    } else if (!window.isSecureContext) this.listenOnly = 'Plain http: the Echo\'s sound only. Your microphone needs Home Assistant over https, or the app';
+    } else if (!window.isSecureContext) this.listenOnly = 'Plain http: the Echos\' sound only. Your microphone needs Home Assistant over https, or the app';
     else this.listenOnly = 'This browser has no microphone for the page: listening only';
-    this.live(true);
-    if (!this.mic) this.keep = setInterval(() => this.send(new ArrayBuffer(640)), 20);   // silence: the call's keepalive
+    if (!this.mic) this.keep = setInterval(() => this.send(new ArrayBuffer(640)), 20);   // silence: the calls' keepalive
+    return true;
+  }
+
+  player() {
+    if (this.ctx.audioWorklet) {
+      const n = new AudioWorkletNode(this.ctx, 'echo-local-player');
+      n.connect(this.ctx.destination);
+      return { push: (f) => n.port.postMessage(f), node: n };
+    }
+    const { PlayerCore } = core(), c = new PlayerCore(this.ctx.sampleRate), n = this.ctx.createScriptProcessor(1024, 0, 1);
+    n.onaudioprocess = (e) => c.fill(e.outputBuffer.getChannelData(0));
+    n.connect(this.ctx.destination);
+    return { push: (f) => c.push(f), node: n };
+  }
+
+  async call(echos) {
+    echos = echos.filter((e) => !this.legs[e]);
+    if (!echos.length) return;
+    for (const e of echos) this.legs[e] = { state: '' };       // reserved at once: a second press does not call twice
+    this.refresh(); this.say('Calling…');
+    if (!(await this.audio())) { for (const e of echos) delete this.legs[e]; this.refresh(); return; }
+    await Promise.all(echos.map((e) => this.open(e)));
+  }
+
+  async open(echo) {
+    const leg = this.legs[echo];
+    if (!leg || !this.ctx) return;
     let signed;
-    try { signed = await this._hass.callWS({ type: 'auth/sign_path', path: `/api/echo_local/call/${encodeURIComponent(this.config.echo)}`, expires: 30 }); }
-    catch (e) { this.stop('Home Assistant refused: ' + (e.message || e.code)); return; }
+    try { signed = await this._hass.callWS({ type: 'auth/sign_path', path: `/api/echo_local/call/${encodeURIComponent(echo)}`, expires: 30 }); }
+    catch (e) { this.hangup(echo, `${this.name(echo)}: Home Assistant refused: ` + (e.message || e.code)); return; }
+    if (this.legs[echo] !== leg) return;                         // hung up meanwhile
+    leg.player = this.player();
     const url = new URL(signed.path, location.href); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = this.ws = new WebSocket(url.href); ws.binaryType = 'arraybuffer';
-    ws.onmessage = (e) => this.onMessage(e.data);
-    ws.onclose = () => { if (this.ws === ws) this.stop(this.ended || 'The call ended'); };
+    const ws = leg.ws = new WebSocket(url.href); ws.binaryType = 'arraybuffer';
+    ws.onmessage = (e) => this.onMessage(echo, leg, e.data);
+    ws.onclose = () => { if (this.legs[echo] === leg) this.hangup(echo, leg.ended || `${this.name(echo)}: the call ended`); };
   }
 
   send(buf) {
-    if (!this.ws || this.ws.readyState !== 1 || this.state !== 'connected') return;
-    const out = new Uint8Array(641); out[0] = 65;                // 'A'
-    if (!this.muted) out.set(new Uint8Array(buf), 1);
-    this.ws.send(out);
+    let out = null;
+    for (const leg of Object.values(this.legs)) {
+      if (!leg.ws || leg.ws.readyState !== 1 || leg.state !== 'connected') continue;
+      if (!out) { out = new Uint8Array(641); out[0] = 65; if (!this.muted) out.set(new Uint8Array(buf), 1); }   // 'A'
+      leg.ws.send(out);
+    }
   }
 
-  onMessage(d) {
+  onMessage(echo, leg, d) {
     if (typeof d === 'string') {
       const m = JSON.parse(d);
-      if (m.error) { this.ended = 'The Echo said no: ' + m.error; return; }
+      if (m.error) { leg.ended = `${this.name(echo)} said no: ` + m.error; return; }
       if (m.state) {
-        this.state = m.state;
-        if (m.state === 'ringing') this.say('Ringing: someone presses the button on the Echo…');
+        leg.state = m.state;
+        if (m.state === 'ringing') this.say(`${this.name(echo)} rings: someone presses its button…`);
         else if (m.state === 'connected') this.say(this.listenOnly || 'Connected');
-        else if (m.state === 'idle') this.ended = 'The call ended';
+        else if (m.state === 'idle') leg.ended = `${this.name(echo)}: the call ended`;
+        this.refresh();
       }
       return;
     }
     const b = new Uint8Array(d);
-    if (b[0] === 65 && this.player) this.player.push(new Int16Array(d.slice(1)));     // 'A'
+    if (b[0] === 65 && leg.player) leg.player.push(new Int16Array(d.slice(1)));     // 'A'
   }
 
-  stop(why) {
-    const ws = this.ws; this.ws = null;
+  hangup(echo, why) {
+    const leg = this.legs[echo];
+    if (!leg) return;
+    delete this.legs[echo];
+    const ws = leg.ws;
     if (ws) { try { if (ws.readyState === 1) ws.send(JSON.stringify({ hangup: true })); ws.close(); } catch (e) { /* gone */ } }
-    clearInterval(this.keep);
-    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
-    if (this.ctx) this.ctx.close();
-    this.stream = this.ctx = this.mic = this.player = null; this.nodes = []; this.state = ''; this.ended = '';
-    this.live(false);
+    if (leg.player) { try { leg.player.node.disconnect(); } catch (e) { /* gone */ } }
+    if (!Object.keys(this.legs).length) this.release();
+    this.refresh();
     this.say(why || '');
   }
 
-  disconnectedCallback() { if (this.ws) this.stop(''); }
+  stopAll(why) { for (const e of Object.keys(this.legs)) this.hangup(e, ''); this.say(why || ''); }
+
+  // the last call gone: the microphone and the context let go of
+  release() {
+    clearInterval(this.keep); this.keep = null;
+    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+    if (this.ctx) this.ctx.close();
+    this.stream = this.ctx = this.mic = null;
+    this.setMuted(true);
+  }
+
+  disconnectedCallback() { if (Object.keys(this.legs || {}).length) this.stopAll(''); }
 }
 
 // once Home Assistant's root element is (Firefox: a card defined before it is not upgraded in its registry)
@@ -231,4 +305,4 @@ customElements.whenDefined('home-assistant').then(() => {
 });
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === 'echo-local-call-card'))
-  window.customCards.push({ type: 'echo-local-call-card', name: 'Echo Drop In', description: 'Talk to an Echo running hassmic (Echo Local)' });
+  window.customCards.push({ type: 'echo-local-call-card', name: 'Echo Drop In', description: 'Talk to one or several Echos running hassmic (Echo Local), each or all at once' });
