@@ -22,6 +22,7 @@ const ctx = vm.createContext({
   askThrough: (member, label) => clicks.push([member, label]),
   baseOf: (ip) => ip, within: () => undefined,
   fetch: (url) => new Promise((resolve) => pending.set(url, resolve)),
+  PROXIED: false,                   // served by the Echo itself, not through Echo Local's panel
 });
 vm.runInContext(`${fn('helloLabel')}\n${fn('renderThrough')}`, ctx);
 
@@ -46,6 +47,9 @@ async function main() {
   reply('a', { node: a.node, note: 'Late' });
   await new Promise(setImmediate);
   assert.equal(old.textContent, 'Log in through echo-a');
-  console.log('web peer labels: note, fallbacks, stable target and stale reply ok');
+  ctx.PROXIED = true;               // in Echo Local's panel: the panel lets the page in, no other Echo is offered
+  ctx.renderThrough([a, b]);
+  assert.equal(box.children.length, 0);
+  console.log('web peer labels: note, fallbacks, stable target, stale reply and none behind Echo Local ok');
 }
 main().catch((err) => { console.error(err); process.exitCode = 1; });
