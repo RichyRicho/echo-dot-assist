@@ -49,8 +49,10 @@ check "another build, the same libraries, a boot image: stops" 1 "reflash that o
 [ ! -s $Q/calls ]; ok_ $? "a boot image: the probe not run"
 check "libraries differ, twrp-ab: stops" 1 "reflash that one" X differ twrp-ab
 check "libraries differ, running, no terminal: stops, never waits" 1 "no terminal to ask on" PS75751.7806N differ running
+check "libraries differ, twrp-ubi, no terminal: stops, never waits" 1 "no terminal to ask on" X differ twrp-ubi
 grep -q "#   DIFFERENT: /system/lib/libpryon.so" $Q/out; ok_ $? "the warning names what differs"
 HASSMIC_FIRMWARE_OK=1 check "libraries differ, running, HASSMIC_FIRMWARE_OK=1: goes on" 0 "WARNING" PS75751.7806N differ running
+HASSMIC_FIRMWARE_OK=1 check "libraries differ, twrp-ubi, HASSMIC_FIRMWARE_OK=1: goes on" 0 "WARNING" X differ twrp-ubi
 check "libraries differ, warn only (deploy.sh): goes on" 0 "^warning: this Echo runs" X differ running warn
 FAKE_STATE=offline
 check "no probe, running, no terminal: stops" 1 "probe.sh did not run" X differ running

@@ -82,9 +82,9 @@ firmware_same() {
 
 # firmware_ok [id]: hassmic may go onto the Echo on adb, which runs firmware id (default: asked).  The pinned build, or
 # one whose PROBE_FILES are the pinned build's (Amazon's builds of one line mostly are: athena's 7077 and 7082 are 7080's)
-# where the install flashes nothing made for one build: INSTALL=twrp-ab and running write files and patch the policy of
-# the running OS.  INSTALL=boot flashes the pinned firmware's own boot.img, which must match the system build
-# (install-boot.sh checks it): the pinned build only.
+# where the install flashes nothing made for one build: INSTALL=twrp-ab, running and twrp-ubi write files and patch
+# the policy of the running OS (twrp-ubi repacks the running system image).  INSTALL=boot flashes the pinned
+# firmware's own boot.img, which must match the system build (install-boot.sh checks it): the pinned build only.
 firmware_ok() {
     local id=${1-$(adb shell getprop ro.build.display.id | tr -d '\r')}
     [ "$id" = "$FIRMWARE_ID" ] && return 0
@@ -109,11 +109,12 @@ firmware_warning() {
 }
 
 # device_check_firmware [warn]: stop (or only warn) when the Echo on adb runs a firmware hassmic may not go onto
-# (firmware_ok).  INSTALL=running, libraries different: the person decides, since no step puts the pinned build back
-# (the Echo is rooted in the running OS, before this check) and a new line's libraries may differ by a rebuild only
-# (athena's 7806N: two of six, build ids, the same exported symbols; it ran).  HASSMIC_FIRMWARE_OK=1 is the answer; without it, asked on stdin when that is a terminal, never on
-# /dev/tty: scripts/setup.sh runs install-system.sh under task (output into its log, stdin /dev/null), where a
-# question on /dev/tty waited unseen behind the spinner.  setup.sh asks itself (firmware_accept) and passes the answer.
+# (firmware_ok).  INSTALL=running or twrp-ubi, libraries different: the person decides, since neither flashes a
+# build-bound stock image (running installs into the rooted OS; twrp-ubi repacks the running system image and adds
+# only hassmic's files) and no step puts the pinned build back.  HASSMIC_FIRMWARE_OK=1 is the answer; without it,
+# asked on stdin when that is a terminal, never on /dev/tty: scripts/setup.sh runs install-system.sh under task
+# (output into its log, stdin /dev/null), where a question on /dev/tty waited unseen behind the spinner.  setup.sh
+# asks itself (firmware_accept) and passes the answer.
 device_check_firmware() {
     local have a
     have=$(adb shell getprop ro.build.display.id | tr -d '\r')
@@ -123,7 +124,7 @@ device_check_firmware() {
         return 0
     fi
     [ "$1" = warn ] && { echo "warning: this Echo runs firmware '$have', $DEVICE support is built for $FIRMWARE_ID" >&2; return 0; }
-    if [ "$INSTALL" = running ]; then
+    if [ "$INSTALL" = running ] || [ "$INSTALL" = twrp-ubi ]; then
         firmware_warning "$have" >&2
         [ "$HASSMIC_FIRMWARE_OK" = 1 ] && return 0
         [ -t 0 ] || die "no terminal to ask on: set HASSMIC_FIRMWARE_OK=1 to install anyway"

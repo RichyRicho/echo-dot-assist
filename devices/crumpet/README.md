@@ -54,11 +54,13 @@ Besides the general [requirements](../../README.md#requirements):
   [Magisk v30.7](https://github.com/topjohnwu/Magisk/releases/tag/v30.7) (APK
   `e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5`); `scripts/setup.sh` fetches it itself, into
   `firmware/crumpet/`, git-ignored like everything below `firmware/`.
-- `mksquashfs`/`unsquashfs` (squashfs-tools), runnable as root on this PC without a password prompt --
+- `mksquashfs`/`unsquashfs` (squashfs-tools **4.6 or newer**; 4.5, shipped by Debian 12 and Ubuntu 22.04, rejects
+  the pseudo-file `x` lines that label the new files), runnable as root on this PC without a password prompt --
   `scripts/install-system-ubi.sh` rebuilds the system image with them, and needs real root to preserve the stock
   files' own ownership and SELinux contexts (an unprivileged extraction silently drops both, and the Echo will not
   boot the result). A scoped sudoers rule for just those two binaries is enough; running the whole script as root
-  is not needed and not recommended.
+  is not needed and not recommended. The repacked image uses the same squashfs compression as the running stock
+  image (zstd on 2023+ builds, lz4 on older ones).
 
 ### 1. Unlock and root
 

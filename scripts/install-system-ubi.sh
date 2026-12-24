@@ -45,10 +45,24 @@ UNINSTALL=; [ "$1" != --uninstall ] || UNINSTALL=1
 . scripts/lib/build.sh
 if [ -z "$UNINSTALL" ]; then
     [ -f $SEPOLICY_TOOL ] || die "no $SEPOLICY_TOOL: lib/armeabi-v7a/libmagiskpolicy.so of Magisk v30.7's APK ($DDIR/README.md; scripts/setup.sh fetches it)"
-    sudo -n /usr/bin/mksquashfs -version > /dev/null 2>&1 && sudo -n /usr/bin/unsquashfs -version > /dev/null 2>&1 ||
-        die "mksquashfs/unsquashfs must run as root without a password prompt here (a scoped NOPASSWD sudoers rule for
+    # -version exits 1 on unsquashfs >= 4.5 even when the tool works (it prints the version, then reports no
+    # filesystem argument), so go by what it prints, not by the exit status.  mksquashfs needs 4.6 or newer for the
+    # "x" xattr pseudo-file lines below (4.5 rejects them with "Couldn't parse filename, type or octal mode").
+    MKSQ=$(sudo -n /usr/bin/mksquashfs -version 2>&1 || true)
+    UNSQ=$(sudo -n /usr/bin/unsquashfs -version 2>&1 || true)
+    case $MKSQ in "mksquashfs version "*) ;; *) die "mksquashfs/unsquashfs must run as root without a password prompt here (a scoped NOPASSWD sudoers rule for
   /usr/bin/mksquashfs and /usr/bin/unsquashfs is enough): an unprivileged extraction silently drops the stock
-  files' real ownership, which hangs the Echo at boot -- see this script's own comment at the top"
+  files' real ownership, which hangs the Echo at boot -- see this script's own comment at the top";; esac
+    case $UNSQ in "unsquashfs version "*) ;; *) die "mksquashfs/unsquashfs must run as root without a password prompt here (a scoped NOPASSWD sudoers rule for
+  /usr/bin/mksquashfs and /usr/bin/unsquashfs is enough): an unprivileged extraction silently drops the stock
+  files' real ownership, which hangs the Echo at boot -- see this script's own comment at the top";; esac
+    MKSQ_VER=$(printf '%s\n' "$MKSQ" | sed -n 's/^mksquashfs version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' | head -n 1)
+    case $MKSQ_VER in ''|*[!0-9.]*) die "cannot read mksquashfs's version from: $(printf '%s\n' "$MKSQ" | head -n 1)";; esac
+    _maj=${MKSQ_VER%%.*}; _min=${MKSQ_VER#*.}; _min=${_min%%.*}
+    if [ "$_maj" -lt 4 ] || { [ "$_maj" -eq 4 ] && [ "$_min" -lt 6 ]; }; then
+        die "mksquashfs $MKSQ_VER is too old: the pseudo-file xattr (x) lines need squashfs-tools 4.6 or newer
+  (Debian 12 and Ubuntu 22.04 ship 4.5.1; build 4.6+ from source or use a newer distro)"
+    fi
 fi
 [ "$(adb get-state 2>/dev/null)" = device ] || die "$DEVICE installs from the running OS only: boot it and run this again"
 device_check_firmware
@@ -56,11 +70,23 @@ t() { adb shell "$@"; }
 [ "$(t id -u)" = 0 ] && [ "$(t cat /proc/self/attr/current | tr -d '\0')" = u:r:su:s0 ] ||
     die "adb is not a root shell in the su domain ($(t id); $(t cat /proc/self/attr/current | tr -d '\0'))"
 
-SYSDEV=${SYSTEM_UBI_DEV:-/dev/block/ubiblock1_1}
+# The active slot's system volume: slot A is ubiblock1_0, slot B ubiblock1_1, and only the active slot's node exists.
+# Read it from the Echo's /proc/mounts (parse on the PC: the Echo has no awk) instead of pinning a slot in device.conf.
+SYSDEV=$(t cat /proc/mounts | awk '$2 == "/" && $3 == "squashfs" { print $1; exit }' | tr -d '\r')
+case "$SYSDEV" in
+/dev/ubiblock*|/dev/block/ubiblock*) ;;
+*) die "cannot read the running squashfs root device from /proc/mounts on $DEVICE (got '${SYSDEV:-nothing}')";;
+esac
 SYSSIZE=${SYSTEM_IMG_SIZE:-}
 STOCK=$FW/system-stock.img
 mkdir -p $FW
 if [ "$1" = --redump ] || [ ! -s $STOCK ]; then
+    # Never take an image of an already-installed system as the stock image: a dump from the hassmic slot would
+    # include /system/hassmic and repack those files again (and uninstall would restore them).  Keep the first
+    # stock dump, or boot a stock slot to take one.
+    if [ "$(t '[ -e /system/hassmic ] && echo yes' 2>/dev/null | tr -d '\r')" = yes ]; then
+        die "the running system already has /system/hassmic: $STOCK must be a stock image, not a dump of an installed system (boot a stock slot or keep the original $STOCK)"
+    fi
     echo "dumping the running system volume ($SYSDEV) ..."
     t "cat $SYSDEV" > $STOCK.new || die "could not read $SYSDEV"
     [ -z "$SYSSIZE" ] || [ "$(stat -c%s $STOCK.new)" = "$SYSSIZE" ] ||
@@ -101,8 +127,23 @@ FILES="$OUT/hassmic $OUT/runas $OUT/NOTICE $(ls $OUT/plugrun $OUT/otbr-agent $OU
 SEPOFILES="$SEPOLICY_TOOL:mp $DDIR/sepolicy.rules:sepolicy.rules scripts/system/sepolicy-hassmic.rules:sepolicy-hassmic.rules scripts/system/sepolicy-mirror.sh:sepolicy-mirror.sh"
 
 PRISTINE=$OUT/ubi-rootfs-pristine
-rm -rf $PRISTINE
-sudo -n /usr/bin/unsquashfs -xattrs -d $PRISTINE $STOCK > /dev/null
+rm -rf $PRISTINE 2>/dev/null || true       # root-owned after an aborted run; -f lets root's unsquashfs overwrite it
+# Match the running stock image's squashfs compression (and block size / lz4 HC option): the kernel may only have the
+# decompressor the stock build was made with (2023+ builds are zstd; older ones, e.g. NS6555, are lz4 -Xhc and hang
+# on a zstd image), and "$STOCK" was written by the running system's own build.
+STOCK_INFO=$(sudo -n /usr/bin/unsquashfs -s $STOCK 2>&1) || die "$STOCK is not a readable squashfs image"
+COMP=$(printf '%s\n' "$STOCK_INFO" | sed -n 's/^Compression //p' | head -n 1)
+BLK=$(printf '%s\n' "$STOCK_INFO" | sed -n 's/^Block size //p' | head -n 1)
+case $BLK in ''|*[!0-9]*) BLK=131072;; esac
+case $COMP in
+zstd|lz4|gzip|xz|lzo|lzma) ;;
+*) die "unknown squashfs compression '${COMP:-none}' in $STOCK (unsquashfs -s)" ;;
+esac
+SQOPTS="-comp $COMP -b $BLK"
+if [ "$COMP" = lz4 ] && printf '%s\n' "$STOCK_INFO" | grep -q 'High Compression option specified'; then
+    SQOPTS="$SQOPTS -Xhc"
+fi
+sudo -n /usr/bin/unsquashfs -f -xattrs -d $PRISTINE $STOCK > /dev/null
 [ -f $PRISTINE/sepolicy ] && [ -d $PRISTINE/system/etc/init ] || die "$STOCK does not look right"
 
 PSEUDO=$OUT/ubi-pseudo.txt
@@ -145,7 +186,7 @@ pseudo_file "system/etc/init/hassmic.rc" "$DDIR/hassmic.rc" 644 0 0
 
 SYSIMG=$OUT/ubi-system-hassmic.img
 rm -f $SYSIMG
-sudo -n /usr/bin/mksquashfs $PRISTINE $SYSIMG.new -pf $PSEUDO -comp zstd -b 131072 -no-progress > /dev/null
+sudo -n /usr/bin/mksquashfs $PRISTINE $SYSIMG.new -pf $PSEUDO $SQOPTS -no-progress > /dev/null
 sudo -n chown "$(id -u):$(id -g)" $SYSIMG.new
 mv $SYSIMG.new $SYSIMG
 echo "built $SYSIMG ($(stat -c%s $SYSIMG) bytes)"
