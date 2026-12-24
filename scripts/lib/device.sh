@@ -65,9 +65,10 @@ notice_make() {
 }
 
 # The binaries link against one firmware's libraries; on another one they may crash or misbehave in the audio path.
-# firmware_same: the stock files of PROBE_FILES on the Echo on adb are byte-identical to the pinned firmware's
-# (scripts/probe.sh against devices/<codename>/probe.md5): the libraries whose interfaces are reverse-engineered or
-# whose behaviour hassmic is tuned to (wake word engine, mixer or audio HAL, front end).  Not probed: those with a
+# firmware_same: the stock files of PROBE_FILES on the Echo on adb match a known hash in devices/<codename>/probe.md5
+# (scripts/probe.sh): the libraries whose interfaces are reverse-engineered or whose behaviour hassmic is tuned to
+# (wake word engine, mixer or audio HAL, front end).  A file may list more than one hash, one per tested stock build
+# (a later build's rebuilt library is accepted without accepting every hash).  Not probed: those with a
 # public, stable ABI it links (libopus, libz) or dlopens (libcurl, ...); a missing symbol there fails at load, and
 # the install's self test with it.  PROBE_DIFF: the probe's DIFFERENT lines.  2 when the probe did not run (no Echo on
 # adb, adb gone): nothing is known.  stdin /dev/null: adb shell forwards a terminal's input, and would take what was
@@ -81,9 +82,9 @@ firmware_same() {
 }
 
 # firmware_ok [id]: hassmic may go onto the Echo on adb, which runs firmware id (default: asked).  The pinned build, or
-# one whose PROBE_FILES are the pinned build's (Amazon's builds of one line mostly are: athena's 7077 and 7082 are 7080's)
-# where the install flashes nothing made for one build: INSTALL=twrp-ab, running and twrp-ubi write files and patch
-# the policy of the running OS (twrp-ubi repacks the running system image).  INSTALL=boot flashes the pinned
+# one whose PROBE_FILES match a known hash in probe.md5 (Amazon's builds of one line mostly are: athena's 7077 and 7082
+# are 7080's) where the install flashes nothing made for one build: INSTALL=twrp-ab, running and twrp-ubi write files
+# and patch the policy of the running OS (twrp-ubi repacks the running system image).  INSTALL=boot flashes the pinned
 # firmware's own boot.img, which must match the system build (install-boot.sh checks it): the pinned build only.
 firmware_ok() {
     local id=${1-$(adb shell getprop ro.build.display.id | tr -d '\r')}
@@ -98,10 +99,11 @@ firmware_warning() {
     echo "# WARNING: this Echo runs firmware '$1'"
     echo "#          $DEVICE support is built and tested for $FIRMWARE_ID"
     if [ -n "$PROBE_DIFF" ]; then
-        echo "# Of the stock files scripts/probe.sh compares (the audio and wake word code), these differ from $FIRMWARE_ID's:"
+        echo "# Of the stock files scripts/probe.sh compares (the audio and wake word code), these differ from every"
+        echo "# tested build's hash for $DEVICE:"
         printf '%s\n' "$PROBE_DIFF" | sed 's/^ */#   /'
     else
-        echo "# scripts/probe.sh did not run, so it is not known whether its libraries are $FIRMWARE_ID's."
+        echo "# scripts/probe.sh did not run, so it is not known whether its libraries match a tested build's."
     fi
     echo "# If Amazon changed the audio or wake word code in them, hassmic may crash or hear nothing."
     echo "################################################################################"

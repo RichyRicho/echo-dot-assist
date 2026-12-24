@@ -7,8 +7,11 @@
 cd "$(dirname "$0")/../.."; ROOT=$PWD; Q=$(mktemp -d); trap 'rm -rf "$Q"' EXIT; fail=0
 ok_() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; fail=1; fi; }
 
-# probe.sh writes device-logs/ beside scripts/: a tree of links, so that lands in $Q
-mkdir -p $Q/r $Q/bin; ln -s $ROOT/scripts $ROOT/devices $ROOT/keys $Q/r/; cd $Q/r
+# probe.sh writes device-logs/ beside scripts/: a tree of links, so that lands in $Q.  athena is a copy, so a test can
+# add a second hash for a file to its probe.md5.
+mkdir -p $Q/r/devices $Q/bin; ln -s $ROOT/scripts $ROOT/keys $Q/r/; cd $Q/r
+for d in $ROOT/devices/*; do [ "${d##*/}" = athena ] || ln -s "$d" $Q/r/devices/; done
+cp -R $ROOT/devices/athena $Q/r/devices/athena
 cat > $Q/bin/adb <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -16,7 +19,7 @@ get-state) echo "$FAKE_STATE";;
 "shell getprop ro.product.device") echo athena;;
 "shell getprop ro.build.display.id") printf '%s\r\n' "$FAKE_FW";;
 push*) echo push >> "$FAKE_CALLS";;
-"shell sh /data/local/tmp/probe.sh"*) echo "######## libs"; cat "$FAKE_MD5";;
+"shell sh /data/local/tmp/probe.sh"*) echo "######## libs"; cat "${FAKE_LIBS:-$FAKE_MD5}";;
 esac
 EOF
 chmod +x $Q/bin/adb; export PATH=$Q/bin:$PATH FAKE_CALLS=$Q/calls FAKE_MD5=$Q/md5 FAKE_STATE=device FAKE_FW=
@@ -32,6 +35,18 @@ probe differ; firmware_same; r=$?
 [ $r = 1 ] && [ "$(printf '%s\n' "$PROBE_DIFF" | wc -l)" = 1 ] && [[ $PROBE_DIFF == *libpryon.so* ]]
 ok_ $? "one library rebuilt: different, named"
 FAKE_STATE=offline firmware_same; r=$?; [ $r = 2 ] && [ -z "$PROBE_DIFF" ]; ok_ $? "no Echo on adb: not known (2)"
+
+# --- more than one hash for a file (one per tested build): a second listed hash is accepted; an unlisted one differs
+alt=11111111111111111111111111111111
+cp $ROOT/devices/athena/probe.md5 $Q/r/devices/athena/probe.md5; printf '%s  lib/libpryon.so\n' "$alt" >> $Q/r/devices/athena/probe.md5
+sed "s/^3d687c25dacce49f68453b898be22cc5/$alt/" $ROOT/devices/athena/probe.md5 > $Q/libs.multi
+cp $ROOT/devices/athena/probe.md5 $Q/md5; FAKE_LIBS=$Q/libs.multi firmware_same; r=$?
+[ $r = 0 ] && [ -z "$PROBE_DIFF" ]; ok_ $? "a second hash listed for a file: the other build's hash is accepted"
+sed 's/^11111111/22222222/' $Q/libs.multi > $Q/libs.other
+FAKE_LIBS=$Q/libs.other firmware_same; r=$?
+[ $r = 1 ] && [[ $PROBE_DIFF == *libpryon.so* ]]; ok_ $? "a hash not listed for that file: different, named"
+cp $ROOT/devices/athena/probe.md5 $Q/r/devices/athena/probe.md5
+unset FAKE_LIBS
 
 # --- device_check_firmware: in a subshell each (die exits); stdin /dev/null as under setup's task, cut off after 10 s
 check() {     # NAME WANT-EXIT WANT-TEXT FIRMWARE LIBRARIES INSTALL [ARG [STDIN]]

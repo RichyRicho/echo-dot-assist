@@ -925,7 +925,7 @@ push_preset() {
 }
 
 # firmware_accept: before hassmic goes onto a model installed from the running OS (INSTALL=running: no firmware step
-# puts the pinned build back) whose stock libraries are not the pinned firmware's (firmware_ok): the person decides
+# puts the pinned build back) whose stock libraries match no tested build's hash (firmware_ok): the person decides
 # here, since install-system.sh runs under task with no terminal to ask on (device_check_firmware), and the answer goes
 # to it as HASSMIC_FIRMWARE_OK=1.  Asked again by a later run of the setup: the answer is kept nowhere.
 firmware_accept() {
@@ -936,10 +936,10 @@ firmware_accept() {
     printf '\n'
     warn "${B}This Echo runs $fw; hassmic is built and tested for $FIRMWARE_ID.$N"
     if [ -n "$PROBE_DIFF" ]; then
-        warn "Of the stock files scripts/probe.sh compares (the audio and wake word code), these differ from $FIRMWARE_ID's:"
+        warn "Of the stock files scripts/probe.sh compares (the audio and wake word code), these differ from every tested build's hash for $DEVICE:"
         printf '%s\n' "$PROBE_DIFF" | sed 's/^ */      /'
     else
-        warn "scripts/probe.sh did not run: whether its libraries are $FIRMWARE_ID's is not known."
+        warn "scripts/probe.sh did not run: whether its libraries match a tested build's is not known."
     fi
     warn "If Amazon changed the audio or wake word code in them, hassmic may crash or hear nothing."
     prompt a "Type yes to install on $fw anyway:"

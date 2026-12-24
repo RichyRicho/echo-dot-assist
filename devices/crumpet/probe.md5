@@ -1,5 +1,32 @@
+# Echo Dot 3rd gen refresh (crumpet, C78MP8): stock file hashes of the tested Fire OS builds.  A file may have more
+# than one line (one per tested build); scripts/probe.sh accepts the Echo's hash matching any line for that file.
+# Tested builds: NS65741/8146N (original port), NS65741/8138N, NS65741/8149, NS6575/8349N, NS65751/8888N, NS6555/4307N.
+# lib/libmixerAPI.so: NS65741/8146N, 8138N, 8149; NS6575/8349N; NS65751/8888N
 39da481f3dbfaef376cd857268d322cb  lib/libmixerAPI.so
+# lib/libmixerAPI.so: NS6555/4307N
+3b85a5061955b64053561df428981698  lib/libmixerAPI.so
+# lib/libpryon.so: NS65741/8146N, 8138N, 8149
 88a4e723f4a1d89a5e0370b411a332b2  lib/libpryon.so
+# lib/libpryon.so: NS6575/8349N; NS65751/8888N
+9f0517eacd213cbf6380198cc4d8dffd  lib/libpryon.so
+# lib/libpryon.so: NS6555/4307N
+7a67aa78b470922294b3fce3387d864a  lib/libpryon.so
+# lib/libasp.so: NS65741/8146N, 8138N, 8149; NS6575/8349N; NS65751/8888N
 255892e64bfa5d5fd3fe6512c6ff02a4  lib/libasp.so
+# lib/libasp.so: NS6555/4307N
+3ec0f3c4075380aed09efc96a680492c  lib/libasp.so
+# bin/mixer: NS65741/8146N, 8138N, 8149; NS6575/8349N; NS65751/8888N
 96af0dad60d996df991c01c5fa09c5be  bin/mixer
+# bin/mixer: NS6555/4307N
+d90247f7769bb2725cc052b263e7c5a5  bin/mixer
+# bin/PuffinApp (Amazon's Alexa client, replaced by hassmic; its hash still identifies a build)
+# NS65741/8146N, 8149
 e6b50584a554ce9e042bcbd628ce53f4  bin/PuffinApp
+# NS65741/8138N
+d13c25f918399d8820247bd9247be5e7  bin/PuffinApp
+# NS6575/8349N
+f39a5f8d0079746f09c0e918131d8639  bin/PuffinApp
+# NS65751/8888N
+13a62993644c15a63b80d69ad1f88dcf  bin/PuffinApp
+# NS6555/4307N
+b48ebf64f667a0daaa533bd8d732b6bd  bin/PuffinApp

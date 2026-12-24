@@ -2,9 +2,11 @@
 
 Model C78MP8, MediaTek MT8167, `ro.product.device` = `crumpet`. A later hardware revision of the same Echo Dot 3
 family as `donut`: same CPU family and Android 7.1 userspace, but raw NAND (UBI) instead of eMMC, and `/` is a
-read-only squashfs image, not an ext4 filesystem dm-verity can be turned off on. Supported with Fire OS 6574.1
-(`NS65741`) only; `scripts/probe.sh` checks that the Echo runs exactly this firmware. Values in `device.conf` were
-measured directly on an `mp-prq` board-revision unit.
+read-only squashfs image, not an ext4 filesystem dm-verity can be turned off on. Supported on Fire OS 6574.1
+(`NS65741`, builds 8146N/8138N/8149), and tested/reported working on `NS6575` (8349N), `NS65751` (8888N) and
+`NS6555` (4307N) too; `scripts/probe.sh` checks that the stock files match one of the hashes listed in
+`probe.md5` (one set per tested build). Values in `device.conf` were measured directly on an `mp-prq` board-revision
+unit.
 
 - **Unlock and root**: [Devily0204/echo-mt8167-installer](https://github.com/Devily0204/echo-mt8167-installer) (a
   separate project, not included here): a RAM-recovery exploit over USB, a bootchain patch, and a root-adb install,
