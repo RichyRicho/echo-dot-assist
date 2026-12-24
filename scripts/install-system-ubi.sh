@@ -72,9 +72,11 @@ t() { adb shell "$@"; }
 
 # The active slot's system volume: slot A is ubiblock1_0, slot B ubiblock1_1, and only the active slot's node exists.
 # Read it from the Echo's /proc/mounts (parse on the PC: the Echo has no awk) instead of pinning a slot in device.conf.
+# /proc/mounts names the short node (/dev/ubiblock1_<n>), while the actual block device is /dev/block/ubiblock1_<n>.
 SYSDEV=$(t cat /proc/mounts | awk '$2 == "/" && $3 == "squashfs" { print $1; exit }' | tr -d '\r')
 case "$SYSDEV" in
-/dev/ubiblock*|/dev/block/ubiblock*) ;;
+/dev/ubiblock*) SYSDEV=/dev/block/${SYSDEV#/dev/} ;;
+/dev/block/ubiblock*) ;;
 *) die "cannot read the running squashfs root device from /proc/mounts on $DEVICE (got '${SYSDEV:-nothing}')";;
 esac
 SYSSIZE=${SYSTEM_IMG_SIZE:-}
