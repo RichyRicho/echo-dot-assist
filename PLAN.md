@@ -2239,6 +2239,18 @@ Run in this order. Each step says what it proves.
       on (forum, 2026-10-15; number entities are not filtered from the logbook as sensors with a unit are). Off:
       no "Illuminance", the level goes to HA only on subscribe and when set. On: as before. `fake_ha_esphome.py`:
       no illuminance by default, listed and sent once switched on on the page.
+      Illuminance damped (2026-12-23, forum): a room at 24-27 lx sent every swing (12 % against the 10 % rule) every
+      2-10 s, and single 0 lx readings went out and back; within a week Illuminance was the second largest entity in
+      the reporter's recorder.  Now (`luxfilt.h`): the median of the last 5 one-second readings (a lone 0 or spike never
+      gets out, a light switched on shows after 3 s), then a change of 20 % (at least 2 lx), or any change after 10
+      minutes.  The sensor is read only while the feature is on (nothing else here uses it).  The Show 8's TCS3400
+      (athena, `docs/re-athena.md` "Light sensor"): gain, time and clear read before and after the colours, a reading
+      whose two looks differ read again (3 tries a second), one with a channel at 65535 dropped (`lux_tcs3400_checked`):
+      counts of one gain with another's are both the jumps seen under a lamp and a 0 (colours of a higher gain than
+      clear's make the IR estimate as large as the colours).  `make unit-lux`, `fake_ha_esphome_timers.py` (12 %
+      flicker and a lone 0 not sent).  Not tried on an Echo yet.  The reporter's is an Echo Dot (its generation not
+      known), so the athena part is not theirs: there the 0s come from the driver's own `calibrated_lux` (the Dot 5:
+      from `lux_tsl2540`), their cause not looked into; the median keeps them from Home Assistant.
 - [x] Sound detection (Alexa Guard) as Home Assistant events (found 2026-10-01; stock path and model worked out, and
       built, the same day: `docs/re-aed.md` section 4). ESPHome switch "Sound detection" (off by default, in the
       settings file) and event entity "Sound" (8 types; smoke/CO merged, human presence left out). A window is dropped
@@ -5511,6 +5523,23 @@ word and echo cancellation in a room, all checked on our unit (2026-11-15).
       answer; a stock name: -1001; ours: 0), and Home Assistant's light, effects, fill and the wake word's hand-off
       checked by eye.  tests/fake_ha_ring_acs.py.  Designs from the settings page checked on the Echo too
       (2026-11-15).
+
+- [~] **Cannoli's ring dark after a power-up, issue #424, 2026-12-24.**  One of a reporter's five Dot 5s, once:
+      ledcontroller-hm ran, `led_interface_hal_initialized = 0. Bailing out`, every update answered -25; a reboot
+      cured it.  From the 8349 libraries, disassembled: -25 is "not initialised" (`aceLedMgr_updateAnimationData`,
+      `_getLedState`), the flag set only by an `aceLedMgr_init` whose `mpcClient_init` worked; the HAL's
+      `led_initAnimation` calls init again after a -1, five times 2 s apart, and gives up at any other error; nothing
+      tries again after that, and ledc_watch only looked whether the process was there.  Now libhmled.so wraps
+      `aceLedMgr_init` and ends the process once it failed for good (the HAL's own tries left alone); ledc_watch logs
+      the shim's line from logcat and starts it again, init's at the third death as before.  `ledc_start` waits until
+      the ledcontroller before is gone and is under a lock (satellite start and netwatch are two processes): an
+      overlap of two clients of the SCP, or one killed in its init, is the suspected cause, not proven.  And
+      ring.c `level_check`: a ledcontroller started again has auto brightness on, so a fixed level is set again once
+      its LED manager answers ("?up"), and 10 s later once more.  `make unit-ledc`, `tests/fake_ha_ring_acs.py`; the
+      lock also under the firmware's own mksh and toybox flock in qemu.  No reboot by itself (the reporter's patch had
+      one).  Not covered: a HAL that gives up before it calls init (its animation files, memory), an init that never
+      returns, and the fixed level once init's own ledcontroller runs (no shim to ask).  Open: nothing of this ran on an Echo; whether a new process cures the real failure is not known (the
+      reporter faked theirs); a set refused for its size needed a reboot (entry above).
 
 - [x] **Wi-Fi motion on cannoli, 2026-11-15.**  The driver, `wlan_mt76x3_sdio.ko` (MT7653; MediaTek's gen4m code with
       a mac80211 side for eero's mesh), has athena's RX path byte for byte where it counts: `nicRxProcessDataPacket` calls
