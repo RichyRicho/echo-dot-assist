@@ -37,6 +37,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -79,7 +80,7 @@ static char refused[200] = " ";
 
 /* this Echo's own identity, read once */
 static char idme_serial[64], idme_type[24], idme_mac[32], idme_secret[32];
-static int dha_ok;
+static atomic_int dha_ok;      /* set by the worker, read by the settings page's threads */
 
 static const char *env_or(const char *e, const char *d) { const char *v = getenv(e); return v ? v : d; }
 static const char *state_dir(void) { return env_or("HASSMIC_STATE", "/data/local/hassmic/state"); }
@@ -309,8 +310,12 @@ static void identity_read(void)
     idme_read("mac_sec", idme_secret, sizeof idme_secret);    /* 0400 system: only a root-run hassmic sees it */
     if (!*idme_serial) dha_serial(idme_serial, sizeof idme_serial);   /* no idme (a PC): the key's own serial */
     if (!*idme_type) fprintf(stderr, "davs: no device type (no idme): cannot register with Amazon\n");
-    else if ((dha_ok = !dha_jwt(idme_type, idme_serial, time(NULL), probe, sizeof probe, err, sizeof err)) == 0)
-        fprintf(stderr, "davs: no device attestation (%s)\n", err);
+    else
+    {
+        int ok = !dha_jwt(idme_type, idme_serial, time(NULL), probe, sizeof probe, err, sizeof err);
+        atomic_store(&dha_ok, ok);
+        if (!ok) fprintf(stderr, "davs: no device attestation (%s)\n", err);
+    }
 }
 
 /* ---------------------------------------------------------------- the tokens on disk */
@@ -938,6 +943,9 @@ static void fetch_run(const char *key, const char *locale)
 static void *worker(void *arg)
 {
     (void)arg;
+    /* here, not in davs_start: on some crumpet firmwares (NS6565, NS6572) Amazon's attestation HAL never answers, and
+     * the satellite must start without it (PR #380).  Before the first command, so those find the identity read */
+    identity_read();
     pthread_mutex_lock(&lk);
     for (;;)
     {
@@ -1003,7 +1011,6 @@ static int command(int c, const char *dom, const char *key, const char *loc)
 void davs_start(void)
 {
     pthread_t t;
-    identity_read();
     pthread_mutex_lock(&lk);
     tokens_load();
     pthread_mutex_unlock(&lk);
@@ -1013,7 +1020,7 @@ void davs_start(void)
 
 int davs_login(const char *dom, char *err, size_t errsz)
 {
-    if (!dha_ok)
+    if (!atomic_load(&dha_ok))
     {
         snprintf(err, errsz, "this Echo cannot prove itself to Amazon: no attestation key that answers");
         return -1;
@@ -1088,7 +1095,7 @@ size_t davs_status_json(char *out, size_t cap)
     n = (size_t)snprintf(out, cap, "{\"state\":\"%s\",\"dha\":%s,\"domain\":\"%s\",\"code\":\"%s\","
             "\"url\":\"https://www.amazon.%s/code\",\"left_s\":%lld,\"device\":\"%s\",\"busy\":\"%s\","
             "\"progress\":%d,\"error\":\"%s\",\"done\":\"%s\",\"refused\":[",
-            names[state], dha_ok ? "true" : "false", dom, state == D_WAITING ? pub_code : "", dom,
+            names[state], atomic_load(&dha_ok) ? "true" : "false", dom, state == D_WAITING ? pub_code : "", dom,
             left, dn, w, progress_pct, e, di);
     for (const char *p = refused + 1, *q; n < cap && (q = strchr(p, ' ')); p = q + 1)
     {
