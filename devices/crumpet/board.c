@@ -7,7 +7,7 @@
 
 const struct board board = {
     .model = "Echo Dot 3 refresh (crumpet)",
-    .project = "hassmic.echo-dot-3-refresh",
+    .project = "hassmic.echo-dot-3",
     .product = "Echo Dot 3 refresh (hassmic)",
     .default_name = "Echo Dot 3",
     .codename = "crumpet",
