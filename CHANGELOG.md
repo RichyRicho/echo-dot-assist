@@ -2,6 +2,12 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-27 — Echo Dot 3 refresh (crumpet): online updates
+
+- **The Echo Dot 3 refresh is built with every release now**, so "Online updates" on the settings page works on it.
+  An update stays in the Echo's data area there, since its system partition is read-only; if one fails to start, the
+  Echo goes back to the version it was installed with.
+
 ## 2026-12-24 — Echo Dot 5: a ring that stays dark after a start is started again
 
 - **An Echo Dot 5 whose light ring did not start is now helped by itself** (issue #424). On one Echo, once, the
@@ -221,6 +227,18 @@ What changed for people using the Echo, newest first. Details and measurements a
   it and reached Home Assistant a minute after the restart; a voice request has not been made of it there yet. An
   Echo 4 that had the port from the earlier route keeps running the copies in its data, working as before, until they
   are moved aside; [the Echo 4's page](devices/laser/README.md) says how, and what has run and what has not.
+
+## 2026-12-16 — Echo Dot 3rd gen refresh (`crumpet`)
+
+- **A new model: the Echo Dot 3rd gen refresh (C78MP8, 2019-2020)**, running on one unit (manual install only, no
+  guided setup yet). Unlocked and rooted by a separate project
+  ([Devily0204/echo-mt8167-installer](https://github.com/Devily0204/echo-mt8167-installer)); installed by a new
+  `INSTALL=twrp-ubi` mode (`scripts/install-system-ubi.sh`), since `/` here is squashfs on a UBI volume with no
+  writable A/B partition the running OS can remount. `/sepolicy` lives in `boot.img`'s ramdisk rather than on the
+  system partition, so hassmic's SELinux domain is reapplied to the live kernel policy at every boot instead of
+  patched once. Voice and audio confirmed working, including a speaker amplifier difference from `donut` (TI
+  TAS5770, not TAS2770) found and worked around with
+  [Devily0204/echo-mt8167-installer](https://github.com/Devily0204/echo-mt8167-installer)'s own board-selector fix.
 
 ## 2026-12-16 — A layer names the Fire OS it is made for
 

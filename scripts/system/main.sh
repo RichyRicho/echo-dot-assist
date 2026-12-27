@@ -1002,6 +1002,10 @@ healthy() {
     cur=$(readlink $OTA/current)
     # every start says so; only an update that is not the factory copy yet has anything to do
     [ -n "$cur" ] && [ -f $cur/VERSION ] && ! cmp -s $cur/VERSION $SYS/VERSION || return 0
+    # INSTALL=twrp-ubi: /system is a read-only squashfs, so the factory copy there cannot be replaced.  The update
+    # stays in /data (boot.sh prefers it, and falls back to the factory copy after three failed starts); skipping the
+    # impossible sysinstall attempt keeps "Read-only file system" out of boot.log at every successful update.
+    [ "${INSTALL:-}" != twrp-ubi ] || { say "== factory copy: /system is a read-only squashfs; update stays in /data"; return 0; }
     cv=$(dd if=$cur/VERSION bs=128 count=1 2>/dev/null | tr -cd 'a-zA-Z0-9.+-')
     if [ -n "$hv" ] && [ "$hv" = "$cv" ]; then say "== factory copy: $(factory "$(cat $cur/VERSION)")"       # its stderr: the log
     else say "== factory copy: the self test that passed was another build's than the installed update ${cv:-?}; nothing written$([ -x $TRIAL ] && echo " (the test binary $TRIAL runs in its place)")"
