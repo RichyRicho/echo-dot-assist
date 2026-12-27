@@ -1,4 +1,5 @@
-// Drop In on an Echo from a dashboard: the Echo's sound here, this device's microphone there (muted until pressed).
+// Drop In on an Echo from a dashboard: the Echo's sound here, this device's microphone there (on from the start;
+// start_muted: true for off until Unmute is pressed).
 // custom_components/echo_local/call.py is the other end of the websocket (its comment has the frames), web.c
 // GET /api/call the Echo's.
 //
@@ -20,10 +21,34 @@ function core() {
   // FADE and waits for PRE again, then fades in; more than MAX waiting (the two clocks drift, a stall caught up) drops
   // one frame at a time, crossfaded, never a jump of hundreds of ms.  16 kHz up to the output's rate: linear.
   const PRE = 3, MAX = 8, FADE = 80;                     // frames (20 ms), frames, samples at 16 kHz (5 ms)
+  // The room's voices brought up to one loud level: a phone turns a page's sound down while its microphone is in use (a
+  // call's volume, not the media's), and speech at the Echo's -20 dBFS was very soft there on four Echos of two models
+  // (2026-12-27).  The gain follows speech only (SPEECH_DB over the room's floor), quickly down and slowly up, so a pause
+  // does not pump the room's noise up; what passes KNEE is bent, never clipped.
+  const TARGET_DB = -12, GAIN_MAX = 30, GAIN_START = 8, SPEECH_DB = 10, SPEECH_MIN_DB = -60, KNEE = 0.6;
+  class Leveler {
+    constructor() { this.floor = -50; this.level = TARGET_DB - GAIN_START; this.g = 10 ** (GAIN_START / 20); }
+    run(f) {                                             // a frame of 16 bit samples in, one out
+      let e = 0;
+      for (let i = 0; i < f.length; i++) e += f[i] * f[i];
+      const db = 10 * Math.log10(e / f.length / 1073741824 + 1e-10);
+      this.floor = db < this.floor ? Math.max(db, -90) : this.floor + 0.03;          // falls at once, rises 1.5 dB/s
+      if (db > this.floor + SPEECH_DB && db > SPEECH_MIN_DB) this.level += (db - this.level) * (db > this.level ? 0.3 : 0.03);
+      const to = 10 ** (Math.min(GAIN_MAX, Math.max(0, TARGET_DB - this.level)) / 20), d = (to - this.g) / f.length;
+      const out = new Int16Array(f.length);
+      for (let i = 0; i < f.length; i++) {
+        this.g += d;
+        let x = f[i] / 32768 * this.g; const a = Math.abs(x);
+        if (a > KNEE) x = Math.sign(x) * (KNEE + (1 - KNEE) * Math.tanh((a - KNEE) / (1 - KNEE)));
+        out[i] = Math.round(x * 32767);
+      }
+      return out;
+    }
+  }
   class PlayerCore {
-    constructor(rate) { this.q = []; this.cur = null; this.at = 0; this.g = 0; this.on = false;
+    constructor(rate) { this.lv = new Leveler(); this.q = []; this.cur = null; this.at = 0; this.g = 0; this.on = false;
       this.step = 16000 / rate; this.ph = 0; this.prev = 0; this.last = 0; this.dg = 1 / (FADE / this.step); }
-    push(f) { this.q.push(f); }
+    push(f) { this.q.push(this.lv.run(f)); }
     next() {                                             // the next frame; one dropped, crossfaded, when too many wait
       let f = this.q.shift() || null;
       if (f && this.q.length > MAX) {
@@ -66,7 +91,7 @@ function core() {
       }
     }
   }
-  return { PlayerCore, MicCore };
+  return { PlayerCore, MicCore, Leveler };
 }
 const WORKLET = `
 const { PlayerCore, MicCore } = (${core.toString()})();
@@ -90,6 +115,7 @@ registerProcessor('echo-local-mic', Mic);
 //   type: custom:echo-local-call-card
 //   echos: [echo-dot-2-90d67f, echo-dot-2-ef0ce6]   # or echo: <one node>
 //   names: { echo-dot-2-90d67f: Lounge }            # optional labels (else the "Drop In" sensor's name)
+//   start_muted: true                               # optional: your microphone off until Unmute is pressed
 class EchoLocalCallCard extends HTMLElement {
   setConfig(config) {
     const list = config.echos || (config.echo ? [config.echo] : []);
@@ -156,7 +182,7 @@ class EchoLocalCallCard extends HTMLElement {
     this.$.all.onclick = () => this.call(this.config.echos);
     this.$.endall.onclick = () => this.stopAll('');
     this.$.mute.onclick = () => this.setMuted(!this.muted);
-    this.setMuted(this.muted !== false);
+    this.setMuted(this.muted === undefined ? !!this.config.start_muted : this.muted);
     this.refresh();
   }
 
@@ -263,7 +289,7 @@ class EchoLocalCallCard extends HTMLElement {
       if (m.state) {
         leg.state = m.state;
         if (m.state === 'ringing') this.say(`${this.name(echo)} rings: someone presses its button…`);
-        else if (m.state === 'connected') this.say(this.listenOnly || 'Connected');
+        else if (m.state === 'connected') this.say(this.listenOnly || (this.muted ? 'Connected: you are muted' : 'Connected: they can hear you'));
         else if (m.state === 'idle') leg.ended = `${this.name(echo)}: the call ended`;
         this.refresh();
       }
@@ -293,7 +319,7 @@ class EchoLocalCallCard extends HTMLElement {
     if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
     if (this.ctx) this.ctx.close();
     this.stream = this.ctx = this.mic = null;
-    this.setMuted(true);
+    this.setMuted(!!this.config.start_muted);         // each call begins as the card says
   }
 
   disconnectedCallback() { if (Object.keys(this.legs || {}).length) this.stopAll(''); }

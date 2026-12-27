@@ -515,7 +515,7 @@ export HASSMIC_LOG_TOPICS = all
 UNIT := $(MBEDTLS_INC) src/hassmic/hash.c src/hassmic/ws.c src/hassmic/tls.c src/hassmic/net.c src/hassmic/logread.c src/hassmic/noise.c src/third_party/monocypher.c build/libmbedtls-host.a
 # One target per test, so make -j unit runs them side by side (tests/run.py does: most of them wait or compile).
 UNIT_TESTS := hash http ws noise ble_crypto micgain micend wakeauto afemeta wordtail scorebias stopcheck wakealign wifimotion wifirssi ultrasound ambtemp jack spkgain tz apcountry geo statefile ledq micdenoise earsup dha_jwt a2dp_codecs cvsd msbc scoaudio \
-	sbc web_crypto web_tar web_soundpack web_matrix web_loudness ring_pack mww blueprint_dropin buttons buttons_privacy buttons_grab afe_parcel lux ring_band ringlive ringviz sounds wifictl ringbar volcurve band_map setup_wipe setup_fixed firmware kiosk backlight avahi hasslink ledc alexaoff trial \
+	sbc web_crypto web_tar web_soundpack web_matrix web_callcard web_loudness ring_pack mww blueprint_dropin buttons buttons_privacy buttons_grab afe_parcel lux ring_band ringlive ringviz sounds wifictl ringbar volcurve band_map setup_wipe setup_fixed firmware kiosk backlight avahi hasslink ledc alexaoff trial \
 	screen ui touch json pb uninstall_boot sysinstall_aligners resample mixsteer tsguard playclose fork_release plugrun plugmsg hmplugin plugin_store plugin_broker plugin_index logread ha_names call dropin web_browse web_rows web_wall netio \
 	zb_crypto notice triage esphome_version wiki web_peer_labels
 unit: $(addprefix unit-,$(UNIT_TESTS))
@@ -744,6 +744,9 @@ unit-web_tar:
 	if command -v node >/dev/null; then .venv/bin/python tests/unit/web_tar_test.py; else echo "web tar: node missing, skipped"; fi
 unit-web_matrix:
 	if command -v node >/dev/null; then .venv/bin/python tests/unit/web_matrix_test.py; else echo "web matrix: node missing, skipped"; fi
+# the dashboard's Drop In card: its levels and its microphone (custom_components/echo_local)
+unit-web_callcard:
+	if command -v node >/dev/null; then python3 tests/unit/web_callcard_test.py; else echo "call card: node missing, skipped"; fi
 # the plugin index's list as the browse page shows it (web/plugins.js hmbrowse)
 unit-web_browse:
 	if command -v node >/dev/null; then .venv/bin/python tests/unit/web_browse_test.py; else echo "web browse: node missing, skipped"; fi
