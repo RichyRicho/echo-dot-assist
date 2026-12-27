@@ -2,6 +2,12 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-27 — Drop In from a dashboard: heard at once, and louder
+
+- **Your microphone is on as soon as a Drop In from the dashboard card connects.** Press Mute to turn it off. A card
+  with `start_muted: true` starts muted, as before.
+- **The Echo's side is louder on phones.** The card brings the room's voices up to one loud level.
+
 ## 2026-12-27 — Echo Dot 3 refresh (crumpet): online updates
 
 - **The Echo Dot 3 refresh is built with every release now**, so "Online updates" on the settings page works on it.
