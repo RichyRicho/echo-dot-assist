@@ -67,13 +67,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [donut, crumpet, biscuit]    # this fork builds the Echo Dots 2 and 3 only (upstream: every model)
+        device: [crumpet, biscuit]    # this fork builds the Echo Dot 3 refresh and the Echo Dot 2 only (upstream: every model)
         include:
           # where Wi-Fi motion's kernel module is built from, for the cache; what is downloaded is pinned in device.mk or
           # the Makefile (make kernel-tools)
-          - device: donut
-            ksrc: linux-4.4.22
-            kcc: aarch64-linux-android-4.9
           - device: biscuit
             ksrc: linux-3.18.19
             kcc: arm-eabi-4.8
@@ -501,7 +498,7 @@ jobs:
           done
           rm -f secrets/release.key
           # three files per model, and the firebreak layer of each model that has one (none of those this fork builds)
-          [ "$(ls build/*.content-id | wc -l)" -ge 3 ] && [ "$(ls dist | wc -l)" = $(( 3 * $(ls build/*.content-id | wc -l) + layers )) ] ||
+          [ "$(ls build/*.content-id | wc -l)" -ge 2 ] && [ "$(ls dist | wc -l)" = $(( 3 * $(ls build/*.content-id | wc -l) + layers )) ] ||
               { echo "::error::a bundle, or a firebreak layer, is missing"; ls -l dist; exit 1; }
           ls -l dist
       # A beta only when the Echos get something new: a commit that changes only CI, tests or the docs builds bundles
