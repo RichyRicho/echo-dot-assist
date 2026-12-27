@@ -2,6 +2,12 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-27 — Echo Dot 3 refresh (crumpet): online updates
+
+- **The Echo Dot 3 refresh is built with every release now**, so "Online updates" on the settings page works on it.
+  An update stays in the Echo's data area there, since its system partition is read-only; if one fails to start, the
+  Echo goes back to the version it was installed with.
+
 ## 2026-12-24 — Echo Dot 5: a ring that stays dark after a start is started again
 
 - **An Echo Dot 5 whose light ring did not start is now helped by itself** (issue #424). On one Echo, once, the
